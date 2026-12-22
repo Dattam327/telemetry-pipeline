@@ -75,6 +75,38 @@ def clean(df):
     return out
 
 
+def start_queries(raw, clean_path, dlq_path, checkpoint, trigger=None):
+    """Start the clean and dead letter writers on a raw Kafka-shaped stream."""
+    trigger = trigger or {"processingTime": "30 seconds"}
+    tagged = add_reject_reason(parse(raw))
+
+    good = tagged.filter(F.col("reject_reason").isNull())
+    bad = tagged.filter(F.col("reject_reason").isNotNull()) \
+                .select("json_str", "reject_reason", "partition", "offset")
+
+    clean_query = (
+        clean(good).writeStream
+        .format("parquet")
+        .option("path", clean_path)
+        .option("checkpointLocation", checkpoint + "/clean")
+        .partitionBy("event_date", "device_id")
+        .trigger(**trigger)
+        .outputMode("append")
+        .start()
+    )
+
+    dlq_query = (
+        bad.writeStream
+        .format("parquet")
+        .option("path", dlq_path)
+        .option("checkpointLocation", checkpoint + "/dlq")
+        .trigger(**trigger)
+        .outputMode("append")
+        .start()
+    )
+    return clean_query, dlq_query
+
+
 def main():
     spark = (
         SparkSession.builder
@@ -98,32 +130,7 @@ def main():
         .load()
     )
 
-    tagged = add_reject_reason(parse(raw))
-
-    good = tagged.filter(F.col("reject_reason").isNull())
-    bad = tagged.filter(F.col("reject_reason").isNotNull()) \
-                .select("json_str", "reject_reason", "partition", "offset")
-
-    clean_query = (
-        clean(good).writeStream
-        .format("parquet")
-        .option("path", CLEAN_PATH)
-        .option("checkpointLocation", CHECKPOINT + "/clean")
-        .partitionBy("event_date", "device_id")
-        .trigger(processingTime="30 seconds")
-        .outputMode("append")
-        .start()
-    )
-
-    dlq_query = (
-        bad.writeStream
-        .format("parquet")
-        .option("path", DLQ_PATH)
-        .option("checkpointLocation", CHECKPOINT + "/dlq")
-        .trigger(processingTime="30 seconds")
-        .outputMode("append")
-        .start()
-    )
+    clean_query, dlq_query = start_queries(raw, CLEAN_PATH, DLQ_PATH, CHECKPOINT)
 
     print("clean ->", CLEAN_PATH)
     print("dlq   ->", DLQ_PATH)

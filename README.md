@@ -6,11 +6,14 @@ A streaming ETL job that reads IoT device telemetry from Kafka, validates it wit
 
 ## How it works
 
-```
-producer.py  ->  Kafka topic 'telemetry'  ->  Spark Structured Streaming
-                                                    |
-                                                    +-- valid   -> /clean (partitioned by event_date, device_id)
-                                                    +-- invalid -> /dead_letter (with reject_reason)
+```mermaid
+flowchart LR
+    P["producer.py<br/>10 simulated devices"] --> K[("Kafka topic<br/>telemetry")]
+    K --> S["Spark Structured Streaming<br/>stream_job.py"]
+    S --> V{"checks pass?"}
+    V -- yes --> C[("clean/ Parquet<br/>event_date / device_id")]
+    V -- no --> D[("dead_letter/ Parquet<br/>+ reject_reason")]
+    S -. offsets .-> CK[("checkpoint")]
 ```
 
 **`pipeline/producer.py`** simulates 10 devices (`device-001` to `device-010`). Each record has an event id, a UTC timestamp, a device id, a status (`OK`, `WARN`, `FAULT` or missing) and a temperature in Celsius drawn from -300 to 120 C. About 17% of messages are meant to be rejected so the dead letter queue has real work to do: 2% are not JSON, 10% of the rest drop a required field, and about 6% of what remains is below absolute zero.
@@ -30,7 +33,7 @@ Checks run in table order and the first failure sets the reason. Valid records g
 ## Results
 
 - Clean output lands as `event_date=YYYY-MM-DD/device_id=device-NNN/` Parquet folders; rejects carry a `reject_reason` column you can count directly (step 4 below).
-- Validation logic is covered by `pytest` and runs in GitHub Actions on every push to `main` and every pull request.
+- 16 `pytest` tests run in GitHub Actions on every push to `main` and every pull request: each validation rule, plus a restart test that stops and restarts the streaming writers on the same checkpoint and checks that no record is lost or written twice (a text file stream stands in for Kafka there).
 - Throughput limits are not measured yet (see Known limits).
 
 ## Run it
@@ -104,7 +107,7 @@ Then add `org.apache.hadoop:hadoop-aws:3.3.4` to the `spark.jars.packages` list 
 
 ## Known limits
 
-**Duplicates are possible.** Checkpointing means no records get lost when the job restarts, but a record can be written twice. Whatever reads the parquet needs to handle that. Delta Lake or Iceberg would fix it properly.
+**No deduplication.** Restarts resume from the checkpoint without losing or repeating records (tested). The job does not dedupe by `event_id`, though, so if Kafka delivers the same event twice (a producer retry, for example), both copies land in the clean output (also tested). Read the output with Spark so the sink's `_spark_metadata` log hides files from failed batches, and dedupe downstream or move to Delta Lake or Iceberg with a merge on `event_id`.
 
 **One Kafka broker.** The Docker setup runs a single broker with no replication, which is fine for testing and wrong for anything real.
 
