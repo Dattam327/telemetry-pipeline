@@ -36,8 +36,15 @@ def parse(raw):
     return df
 
 
+def blank(col):
+    """Null, or a string that is empty once trimmed. Both count as missing."""
+    return col.isNull() | (F.trim(col) == "")
+
+
 def add_reject_reason(df):
     """Label anything that fails a check. Null reason means the record is fine."""
+    # from_json in PERMISSIVE mode returns an all-null struct for text that is not
+    # JSON, so a record with none of the required fields is treated the same way.
     reason = (
        F.when(
             F.col("data").isNull()
@@ -45,8 +52,8 @@ def add_reject_reason(df):
                & F.col("data.device_id").isNull()
                & F.col("data.timestamp").isNull()),
             "unparseable_json")
-        .when(F.col("data.event_id").isNull(), "missing_event_id")
-        .when(F.col("data.device_id").isNull(), "missing_device_id")
+        .when(blank(F.col("data.event_id")), "missing_event_id")
+        .when(blank(F.col("data.device_id")), "missing_device_id")
         .when(F.col("event_ts").isNull(), "bad_timestamp")
         # a missing temperature is fine, a physically impossible one is not
         .when(F.col("data.temperature") < ABSOLUTE_ZERO_C, "impossible_temperature")
@@ -60,7 +67,8 @@ def clean(df):
         F.col("data.event_id").alias("event_id"),
         F.col("event_ts").alias("timestamp"),
         F.col("data.device_id").alias("device_id"),
-        F.coalesce(F.col("data.status"), F.lit("UNKNOWN")).alias("status"),
+        F.when(blank(F.col("data.status")), F.lit("UNKNOWN"))
+         .otherwise(F.col("data.status")).alias("status"),
         F.col("data.temperature").alias("temperature"),
     )
     out = out.withColumn("event_date", F.to_date("timestamp"))

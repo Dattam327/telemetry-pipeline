@@ -13,19 +13,19 @@ producer.py  ->  Kafka topic 'telemetry'  ->  Spark Structured Streaming
                                                     +-- invalid -> /dead_letter (with reject_reason)
 ```
 
-**`pipeline/producer.py`** simulates 10 devices (`device-001` to `device-010`). Each record has an event id, a UTC timestamp, a device id, a status (`OK`, `WARN`, `FAULT`) and a temperature in Celsius. About 10% of messages are broken on purpose (missing fields, temperatures below absolute zero, invalid JSON) so the dead letter queue has real work to do.
+**`pipeline/producer.py`** simulates 10 devices (`device-001` to `device-010`). Each record has an event id, a UTC timestamp, a device id, a status (`OK`, `WARN`, `FAULT` or missing) and a temperature in Celsius drawn from -300 to 120 C. About 17% of messages are meant to be rejected so the dead letter queue has real work to do: 2% are not JSON, 10% of the rest drop a required field, and about 6% of what remains is below absolute zero.
 
 **`pipeline/stream_job.py`** parses each message against a fixed schema and labels anything that fails a check:
 
 | reject_reason | Cause |
 | --- | --- |
-| `unparseable_json` | message was not valid JSON |
-| `missing_event_id` | no event id |
-| `missing_device_id` | no device id |
+| `unparseable_json` | not valid JSON, or JSON with none of the required fields |
+| `missing_event_id` | event id missing or blank |
+| `missing_device_id` | device id missing or blank |
 | `bad_timestamp` | timestamp would not parse |
 | `impossible_temperature` | below -273.15 C |
 
-Valid records get `status = UNKNOWN` when the field is empty, plus an `event_date` column for partitioning. Both outputs write Parquet on a 30 second trigger with checkpointing, so a restarted job resumes from its last committed Kafka offsets. If either streaming query dies, the job stops the other instead of running half a pipeline.
+Checks run in table order and the first failure sets the reason. Valid records get `status = UNKNOWN` when the field is missing or blank, plus an `event_date` column for partitioning. Both outputs write Parquet on a 30 second trigger with checkpointing, so a restarted job resumes from its last committed Kafka offsets. If either streaming query dies, the job stops the other instead of running half a pipeline.
 
 ## Results
 
