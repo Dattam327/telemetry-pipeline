@@ -122,8 +122,7 @@ def main():
     print("ctrl+c to stop")
 
     # If one of the two queries dies, stop the other one instead of leaving
-    # half the pipeline running. Learned this the hard way when the DLQ writer
-    # failed and the job looked healthy for 20 minutes.
+    # half the pipeline running.
     try:
         while clean_query.isActive and dlq_query.isActive:
             spark.streams.awaitAnyTermination(timeout=10)
