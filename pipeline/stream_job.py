@@ -44,14 +44,16 @@ def blank(col):
 def add_reject_reason(df):
     """Label anything that fails a check. Null reason means the record is fine."""
     # from_json in PERMISSIVE mode returns an all-null struct for text that is not
-    # JSON, so a record with none of the required fields is treated the same way.
+    # JSON, so the struct alone can't tell broken JSON from an object with no
+    # required fields. Parsing as a map can: it is null only when the text is not
+    # a JSON object.
+    is_object = F.from_json(F.col("json_str"), "map<string,string>").isNotNull()
     reason = (
-       F.when(
-            F.col("data").isNull()
-            | (F.col("data.event_id").isNull()
-               & F.col("data.device_id").isNull()
-               & F.col("data.timestamp").isNull()),
-            "unparseable_json")
+       F.when(F.col("data").isNull() | ~is_object, "unparseable_json")
+        .when(F.col("data.event_id").isNull()
+              & F.col("data.device_id").isNull()
+              & F.col("data.timestamp").isNull(),
+              "missing_required_fields")
         .when(blank(F.col("data.event_id")), "missing_event_id")
         .when(blank(F.col("data.device_id")), "missing_device_id")
         .when(F.col("event_ts").isNull(), "bad_timestamp")

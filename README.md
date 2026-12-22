@@ -22,7 +22,8 @@ flowchart LR
 
 | reject_reason | Cause |
 | --- | --- |
-| `unparseable_json` | not valid JSON, or JSON with none of the required fields |
+| `unparseable_json` | not a valid JSON object |
+| `missing_required_fields` | valid JSON object with none of `event_id`, `device_id`, `timestamp` |
 | `missing_event_id` | event id missing or blank |
 | `missing_device_id` | device id missing or blank |
 | `bad_timestamp` | timestamp would not parse |
@@ -33,7 +34,7 @@ Checks run in table order and the first failure sets the reason. Valid records g
 ## Results
 
 - Clean output lands as `event_date=YYYY-MM-DD/device_id=device-NNN/` Parquet folders; rejects carry a `reject_reason` column you can count directly (step 4 below).
-- 16 `pytest` tests run in GitHub Actions on every push to `main` and every pull request: each validation rule, plus a restart test that stops and restarts the streaming writers on the same checkpoint and checks that no record is lost or written twice (a text file stream stands in for Kafka there).
+- 18 `pytest` tests run in GitHub Actions on every push to `main` and every pull request: each validation rule, plus a restart test that stops and restarts the streaming writers on the same checkpoint and checks that no record is lost or written twice (a text file stream stands in for Kafka there).
 - Throughput limits are not measured yet (see Known limits).
 
 ## Run it

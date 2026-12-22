@@ -46,6 +46,16 @@ def test_garbage_json(spark):
     assert df.collect()[0].reject_reason == "unparseable_json"
 
 
+def test_truncated_and_non_object_json_are_unparseable(spark):
+    df = run_checks(spark, ['{"event_id":"a",', '[1, 2]', ''])
+    assert [r.reject_reason for r in df.collect()] == ["unparseable_json"] * 3
+
+
+def test_valid_json_without_required_fields(spark):
+    df = run_checks(spark, ['{"temperature": 20.0}', '{}'])
+    assert [r.reject_reason for r in df.collect()] == ["missing_required_fields"] * 2
+
+
 def test_temperature_below_absolute_zero(spark):
     bad = ('{"event_id":"a","timestamp":"2026-01-01T00:00:00+00:00",'
            '"device_id":"d1","temperature":-400.0}')
